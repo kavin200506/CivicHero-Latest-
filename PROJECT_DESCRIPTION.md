@@ -100,8 +100,13 @@ The app uses **Ultralytics YOLO AI model** trained on 5 civic issue classes (pot
 - **Twilio API** - SMS notifications
 - **Nodemailer (Gmail)** - Email notifications
 
+### Hardware (Edge / IoT)
+- **Raspberry Pi 5** - Ironman edge detection (ONNX model, USB webcam, headless)
+- **Firebase** - Camera config and incident sync; same Firestore as Admin and mobile app
+
 ### AI/ML
-- **Ultralytics YOLO Model** - Computer vision for issue detection
+- **Ultralytics YOLO Model** - Computer vision for issue detection (mobile + cloud)
+- **ONNX on Pi** - Same model exported for edge inference on Raspberry Pi 5
 - **Custom 5-Class Model** - Trained on:
   - Pothole
   - Streetlight Broken
@@ -114,6 +119,32 @@ The app uses **Ultralytics YOLO AI model** trained on 5 civic issue classes (pot
 - **Git** - Version control
 - **Firebase CLI** - Firebase project management
 - **VS Code / Cursor** - IDE
+
+## 🔌 Hardware Integration (Edge Detection)
+
+CivicHero includes **Ironman** – an edge detection system that runs on **Raspberry Pi 5** for continuous, offline detection of civic issues (e.g. potholes) at fixed locations (CCTVs, street cameras).
+
+### What We Built
+- **Raspberry Pi 5 deployment** – YOLO-based detector runs on-device; no cloud inference needed for capture.
+- **ONNX model** – `ultra.onnx` runs on Pi for good performance; pothole/issue detection with configurable ROIs from Firebase.
+- **Camera input** – USB webcam or Pi Camera; automatic fallback to a local test video if the camera is unavailable.
+- **Firebase sync** – Pi fetches camera config (ROIs, latitude/longitude) from Firestore; pushes detected incidents (image + location + timestamp) to the same Firestore/Storage that the Admin dashboard and mobile app use.
+- **Static camera location** – Each Pi/camera has a fixed lat/long set in Admin (Firebase); no GPS hardware required.
+- **Headless operation** – Runs without a display; suitable for deployment in the field.
+- **WiFi & connectivity** – Pi can join WiFi (e.g. open or secured networks); connect via `raspberrypi.local` or SSH; optional Raspberry Pi Connect or Tailscale for remote access when the Pi is off-LAN.
+- **Deployment tooling** – Scripts to transfer the app to Pi, set up the environment, and run the detector (`run.sh`); Git LFS used for large model assets.
+
+### Flow
+```
+Pi (USB webcam) → ONNX detection → Incident (image + lat/lng) → Firestore/Storage
+                                                                        ↓
+Admin Dashboard ←────────────────────────────────────────────────────────┘
+```
+
+### Relevance to CivicHero
+- **Same data layer** – Edge-reported issues appear in the same Admin dashboard and Firestore as citizen-reported ones.
+- **Offline-capable** – Detection works without internet; upload happens when the network is available.
+- **Scalable** – Multiple Pis can be deployed at different locations, each with its own camera and config in Firebase.
 
 ## 🔄 How It Works
 
