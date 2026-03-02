@@ -10,6 +10,7 @@ import 'screens/capture_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/voice_command_help.dart';
+import 'screens/chatbot_screen.dart';
 import 'services/voice_controller_service.dart';
 import 'utils/constants.dart';
 
@@ -111,6 +112,7 @@ class DepartmentSelectionApp extends StatelessWidget {
         '/history': (context) => const HistoryScreen(),
         '/profile': (context) => const ProfileScreen(),
         '/voice-help': (context) => const VoiceCommandHelpScreen(),
+        '/chatbot': (context) => const ChatbotScreen(),
       },
       debugShowCheckedModeBanner: false,
     );
