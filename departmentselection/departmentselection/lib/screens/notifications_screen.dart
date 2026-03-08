@@ -6,6 +6,7 @@ import '../utils/constants.dart';
 import '../models/notification_model.dart';
 import '../services/notification_service.dart';
 import 'status_tracker_screen.dart';
+import 'verification_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -210,9 +211,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               await NotificationService.markAsRead(notification.id);
             }
             
-            // Navigate to complaint if available
-            if (notification.complainId != null) {
-              if (mounted) {
+            if (notification.complainId != null && mounted) {
+              if (notification.type == 'verification_request') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => VerificationScreen(
+                      complainId: notification.complainId!,
+                    ),
+                  ),
+                );
+              } else {
                 Navigator.push(
                   context,
                   MaterialPageRoute(

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../services/report_service.dart';
 import '../utils/constants.dart';
+import '../widgets/points_popup.dart';
 
 class ConfirmReportScreen extends StatefulWidget {
   final File image;
@@ -12,6 +13,14 @@ class ConfirmReportScreen extends StatefulWidget {
   final String address;
   final double latitude;
   final double longitude;
+  final double? severityScore;
+  final String? severityPercentage;
+  final String? severityLevel;
+  final String? severityDescription;
+  final double? estimatedRepairCost;
+  final String? repairCostFormatted;
+  final String? repairCostRange;
+  final String? repairRoadType;
   final VoidCallback onEdit;
   final VoidCallback onSubmit;
 
@@ -25,6 +34,14 @@ class ConfirmReportScreen extends StatefulWidget {
     required this.address,
     required this.latitude,
     required this.longitude,
+    this.severityScore,
+    this.severityPercentage,
+    this.severityLevel,
+    this.severityDescription,
+    this.estimatedRepairCost,
+    this.repairCostFormatted,
+    this.repairCostRange,
+    this.repairRoadType,
     required this.onEdit,
     required this.onSubmit,
   });
@@ -43,13 +60,24 @@ class _ConfirmReportScreenState extends State<ConfirmReportScreen> {
       _submitError = null;
     });
     try {
-      await ReportService.submitReport(
+      final result = await ReportService.submitReport(
         issueType: widget.issueType,
         department: widget.department,
         urgency: widget.urgency,
         description: widget.description,
         imageFile: widget.image,
+        severityScore: widget.severityScore,
+        severityPercentage: widget.severityPercentage,
+        severityLevel: widget.severityLevel,
+        severityDescription: widget.severityDescription,
+        estimatedRepairCost: widget.estimatedRepairCost,
+        repairCostFormatted: widget.repairCostFormatted,
+        repairCostRange: widget.repairCostRange,
+        repairRoadType: widget.repairRoadType,
       );
+      if (mounted && result.pointEvents.isNotEmpty) {
+        showPointsPopup(context, result.pointEvents);
+      }
       widget.onSubmit();
       if (mounted) {
         showDialog(

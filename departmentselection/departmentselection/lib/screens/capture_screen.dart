@@ -7,9 +7,10 @@ import '../widgets/bottom_navigation.dart';
 import '../utils/constants.dart';
 import '../services/report_service.dart';
 import '../services/ultralytics_ai_service.dart';
+import '../services/severity_scoring_service.dart';
+import '../services/repair_cost_service.dart';
 import '../utils/permission_helper.dart';
 import '../widgets/voice_input_button.dart';
-import '../widgets/global_voice_button.dart';
 import '../utils/voice_command_processor.dart';
 import '../models/voice_command.dart' as local;
 import '../models/voice_command_event.dart';
@@ -55,6 +56,12 @@ class _CaptureScreenState extends State<CaptureScreen>
   bool _aiAnalysisComplete = false;
   Map<String, dynamic>? _aiResult;
   String? _aiError;
+
+  // AI Severity (from SeverityScore.calculate)
+  SeverityResult? _severityResult;
+
+  // Repair Cost Estimate (from RepairCostService.calculate)
+  RepairCostResult? _costResult;
 
   // Voice Command State (stored for potential future use/debugging)
   // String? _lastVoiceCommand;
@@ -248,9 +255,22 @@ class _CaptureScreenState extends State<CaptureScreen>
           if (aiResult['success'] == true && (aiResult['confidence'] ?? 0.0) >= 0.3) {
             _issueType = aiResult['detected_issue'] ?? '';
             _department = aiResult['ai_department'] ?? '';
-            
+            final confidence = (aiResult['confidence'] as num?)?.toDouble() ?? 0.75;
+            _severityResult = SeverityScore.calculate(
+              issueType: _issueType,
+              aiConfidence: confidence,
+              description: _description,
+            );
+            _urgency = _severityResult!.urgency;
+            _costResult = RepairCostService.calculate(
+              issueType: _issueType,
+              severityScore: _severityResult!.score,
+              urgency: _severityResult!.urgency,
+              address: _address,
+            );
             print('🎯 AI pre-populated: $_issueType → $_department');
-            print('📊 Confidence: ${((aiResult['confidence'] ?? 0.0) * 100).toStringAsFixed(1)}%');
+            print('📊 Confidence: ${(confidence * 100).toStringAsFixed(1)}%');
+            print('📊 AI Severity: ${_severityResult!.level} (${_severityResult!.percentage})');
           }
         });
       }
@@ -459,7 +479,6 @@ class _CaptureScreenState extends State<CaptureScreen>
           ? _buildCameraUI() 
           : _buildReportFormUI(),
       bottomNavigationBar: const CustomBottomNavigation(currentIndex: 2),
-      floatingActionButton: const GlobalVoiceButton(),
     );
   }
 
@@ -608,7 +627,8 @@ class _CaptureScreenState extends State<CaptureScreen>
                     // ✅ Enhanced Status Cards
                     if (_isUploadingToFirebase) _buildUploadingCard(),
                     if (_isAnalyzingWithAI) _buildAIAnalysisCard(),
-                    if (_aiAnalysisComplete && _aiResult != null) _buildAIResultCard(),
+                    if (_aiAnalysisComplete && _aiResult != null && _severityResult == null)
+                      _buildAIResultCard(),
                     if (_aiError != null) _buildAIErrorCard(),
 
                     const SizedBox(height: 16),
@@ -626,6 +646,11 @@ class _CaptureScreenState extends State<CaptureScreen>
                     // Department Dropdown (AI-enhanced)
                     _buildDepartmentDropdown(),
 
+                    const SizedBox(height: 16),
+
+                    // AI Severity Card (above urgency; user can override below)
+                    _buildAISeverityCard(),
+                    _buildRepairCostCard(),
                     const SizedBox(height: 16),
 
                     // Urgency Dropdown
@@ -745,6 +770,317 @@ class _CaptureScreenState extends State<CaptureScreen>
                   style: TextStyle(
                     color: AppColors.primaryGreen,
                     fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAISeverityCard() {
+    if (_severityResult == null) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _severityResult!.color.withOpacity(0.4),
+          width: 2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: _severityResult!.color.withOpacity(0.15),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: _severityResult!.color.withOpacity(0.1),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.analytics_outlined, color: _severityResult!.color, size: 20),
+                const SizedBox(width: 8),
+                const Text(
+                  'AI Severity Analysis',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: _severityResult!.color,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _severityResult!.level.toUpperCase(),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      _severityResult!.percentage,
+                      style: TextStyle(
+                        fontSize: 36,
+                        fontWeight: FontWeight.bold,
+                        color: _severityResult!.color,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Severity Score',
+                            style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                          ),
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: _severityResult!.score,
+                              backgroundColor: Colors.grey.shade200,
+                              valueColor: AlwaysStoppedAnimation<Color>(_severityResult!.color),
+                              minHeight: 10,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _severityResult!.description,
+                  style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Scoring Factors',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+                ),
+                const SizedBox(height: 6),
+                ..._severityResult!.factors.map(
+                  (f) => Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Row(
+                      children: [
+                        Icon(Icons.check_circle_outline, size: 13, color: _severityResult!.color),
+                        const SizedBox(width: 6),
+                        Text(f, style: const TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline, size: 14, color: Color(0xFF2196F3)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'AI set urgency to ${_severityResult!.urgency}. You can change this below.',
+                          style: const TextStyle(fontSize: 11, color: Color(0xFF1565C0)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRepairCostCard() {
+    if (_costResult == null) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF4CAF50).withOpacity(0.4),
+          width: 2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.green.withOpacity(0.08),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: const BoxDecoration(
+              color: Color(0xFFE8F5E9),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.calculate_outlined, color: Color(0xFF388E3C), size: 20),
+                const SizedBox(width: 8),
+                const Text(
+                  'Repair Cost Estimate',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: Color(0xFF1B5E20),
+                  ),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF388E3C),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    _costResult!.roadType + ' Road',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      _costResult!.formattedCost,
+                      style: const TextStyle(
+                        fontSize: 34,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF2E7D32),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        'estimated',
+                        style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Range: ${_costResult!.range}',
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Cost Breakdown',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                ..._costResult!.breakdown.map(
+                  (item) => Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF4CAF50),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(item.label, style: const TextStyle(fontSize: 12)),
+                        ),
+                        Text(
+                          item.formatted,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 60,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: item.amount / _costResult!.estimatedCost,
+                              backgroundColor: Colors.grey.shade200,
+                              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF4CAF50)),
+                              minHeight: 6,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade200),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(Icons.info_outline, size: 13, color: Colors.grey),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _costResult!.methodology,
+                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1061,14 +1397,35 @@ class _CaptureScreenState extends State<CaptureScreen>
         );
       }).toList(),
       onChanged: (String? newValue) {
-        setState(() => _urgency = newValue ?? '');
+        setState(() {
+          _urgency = newValue ?? '';
+          if (_costResult != null) {
+            _costResult = RepairCostService.calculate(
+              issueType: _issueType.isNotEmpty ? _issueType : 'Pothole',
+              severityScore: _severityResult?.score ?? 0.5,
+              urgency: _urgency.isNotEmpty ? _urgency : 'Medium',
+              address: _address,
+            );
+          }
+        });
       },
     );
   }
 
   Widget _buildDescriptionField() {
     return TextFormField(
-      onChanged: (value) => _description = value,
+      onChanged: (value) {
+        _description = value;
+        if (_issueType.isNotEmpty && _severityResult != null && _aiResult != null) {
+          setState(() {
+            _severityResult = SeverityScore.calculate(
+              issueType: _issueType,
+              aiConfidence: (_aiResult!['confidence'] as num?)?.toDouble() ?? 0.75,
+              description: value,
+            );
+          });
+        }
+      },
       decoration: InputDecoration(
         labelText: 'Description (Optional)',
         prefixIcon: const Icon(Icons.text_snippet),
@@ -1286,6 +1643,14 @@ class _CaptureScreenState extends State<CaptureScreen>
           address: _address!,
           latitude: _latitude!,
           longitude: _longitude!,
+          severityScore: _severityResult?.score,
+          severityPercentage: _severityResult?.percentage,
+          severityLevel: _severityResult?.level,
+          severityDescription: _severityResult?.description,
+          estimatedRepairCost: _costResult?.estimatedCost,
+          repairCostFormatted: _costResult?.formattedCost,
+          repairCostRange: _costResult?.range,
+          repairRoadType: _costResult?.roadType,
           onEdit: () => Navigator.pop(context),
           onSubmit: () {
             Navigator.popUntil(context, (route) => route.isFirst);

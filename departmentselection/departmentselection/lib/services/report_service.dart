@@ -5,7 +5,15 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../models/complaint.dart';
+import '../models/user_stats.dart';
 import 'profile_service.dart';
+import 'gamification_service.dart';
+
+class ReportSubmitResult {
+  final String complainId;
+  final List<PointEvent> pointEvents;
+  ReportSubmitResult({required this.complainId, required this.pointEvents});
+}
 
 class ReportService {
   static final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -67,13 +75,21 @@ class ReportService {
     return "CH${now.millisecondsSinceEpoch}";
   }
 
-  // Save the Complaint to Firestore
-  static Future<void> submitReport({
+  /// Result of a successful report submission (complainId + point events for popup).
+  static Future<ReportSubmitResult> submitReport({
     required String issueType,
     required String department,
     required String urgency,
     required String description,
     required File imageFile,
+    double? severityScore,
+    String? severityPercentage,
+    String? severityLevel,
+    String? severityDescription,
+    double? estimatedRepairCost,
+    String? repairCostFormatted,
+    String? repairCostRange,
+    String? repairRoadType,
   }) async {
     final user = _auth.currentUser;
     if (user == null) throw Exception('No user logged in');
@@ -112,10 +128,28 @@ class ReportService {
       userId: user.uid,
       reporterName: reporterName,
       reporterPhone: reporterPhone,
+      severityScore: severityScore,
+      severityPercentage: severityPercentage,
+      severityLevel: severityLevel,
+      severityDescription: severityDescription,
+      estimatedRepairCost: estimatedRepairCost,
+      repairCostFormatted: repairCostFormatted,
+      repairCostRange: repairCostRange,
+      repairRoadType: repairRoadType,
     );
 
     // 6. Save to Firestore
     await _firestore.collection('issues').doc(complainId).set(complaint.toMap());
+
+    // 7. Award gamification points (returns events for popup)
+    final pointEvents = await GamificationService.onReportSubmitted(
+      userId: user.uid,
+      complainId: complainId,
+      issueType: issueType,
+      urgency: urgency,
+    );
+
+    return ReportSubmitResult(complainId: complainId, pointEvents: pointEvents);
   }
 
   // Real-time stream of all complaints for the current user

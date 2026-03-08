@@ -3,28 +3,60 @@ import '../utils/constants.dart';
 
 class StatusTimeline extends StatelessWidget {
   final int currentStep;
+  final String? verificationStepLabel;
+  final bool verificationStepCompleted;
+  final bool verificationStepActive;
+  final Color? verificationStepColor;
 
   const StatusTimeline({
     super.key,
     required this.currentStep,
+    this.verificationStepLabel,
+    this.verificationStepCompleted = false,
+    this.verificationStepActive = false,
+    this.verificationStepColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: List.generate(
+    final hasVerificationStep = verificationStepLabel != null;
+    final steps = List<Widget>.from(
+      List.generate(
         DummyData.statusSteps.length,
         (index) => _buildTimelineItem(
           index,
           DummyData.statusSteps[index],
           index <= currentStep,
-          index == DummyData.statusSteps.length - 1,
+          !hasVerificationStep && index == DummyData.statusSteps.length - 1,
+          null,
         ),
       ),
     );
+    if (hasVerificationStep) {
+      final color = verificationStepColor ?? AppColors.darkGrey;
+      steps.add(
+        _buildTimelineItem(
+          DummyData.statusSteps.length,
+          verificationStepLabel!,
+          verificationStepCompleted,
+          true,
+          verificationStepActive ? color : null,
+        ),
+      );
+    }
+    return Column(children: steps);
   }
 
-  Widget _buildTimelineItem(int index, String title, bool isCompleted, bool isLast) {
+  Widget _buildTimelineItem(
+    int index,
+    String title,
+    bool isCompleted,
+    bool isLast, [
+    Color? activeColor,
+  ]) {
+    final stepColor = activeColor ?? (isCompleted ? AppColors.primaryGreen : AppColors.darkGrey);
+    final fillColor = isCompleted ? (activeColor ?? AppColors.primaryGreen) : Colors.white;
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -34,16 +66,16 @@ class StatusTimeline extends StatelessWidget {
               width: 32,
               height: 32,
               decoration: BoxDecoration(
-                color: isCompleted ? AppColors.primaryGreen : Colors.white,
+                color: fillColor,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: isCompleted ? AppColors.primaryGreen : AppColors.darkGrey,
+                  color: stepColor,
                   width: 3,
                 ),
                 boxShadow: [
                   if (isCompleted)
                     BoxShadow(
-                      color: AppColors.primaryGreen.withOpacity(0.3),
+                      color: (activeColor ?? AppColors.primaryGreen).withOpacity(0.3),
                       spreadRadius: 2,
                       blurRadius: 4,
                       offset: const Offset(0, 2),
@@ -51,7 +83,7 @@ class StatusTimeline extends StatelessWidget {
                 ],
               ),
               child: isCompleted
-                  ? const Icon(
+                  ? Icon(
                       Icons.check,
                       color: Colors.white,
                       size: 18,
@@ -72,7 +104,7 @@ class StatusTimeline extends StatelessWidget {
                 height: 50,
                 margin: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
-                  color: isCompleted ? AppColors.primaryGreen : AppColors.lightGrey,
+                  color: isCompleted ? (activeColor ?? AppColors.primaryGreen) : AppColors.lightGrey,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -90,7 +122,7 @@ class StatusTimeline extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,
-                    color: isCompleted ? AppColors.primaryGreen : AppColors.darkGrey,
+                    color: isCompleted ? (activeColor ?? AppColors.primaryGreen) : AppColors.darkGrey,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -100,6 +132,15 @@ class StatusTimeline extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       color: AppColors.darkGrey.withOpacity(0.7),
+                    ),
+                  )
+                else if (activeColor != null && verificationStepActive)
+                  Text(
+                    'In progress...',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: activeColor,
+                      fontStyle: FontStyle.italic,
                     ),
                   )
                 else if (index == currentStep + 1)

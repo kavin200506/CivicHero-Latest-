@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../models/user_stats.dart';
+import '../models/voice_command_event.dart';
+import '../services/gamification_service.dart';
 import '../widgets/global_voice_button.dart';
 import '../widgets/language_selector.dart';
 import '../widgets/voice_settings_widget.dart';
-import '../models/voice_command_event.dart';
 import 'edit_profile_screen.dart';
 import 'home_screen.dart';
+import 'leaderboard_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -16,10 +19,15 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  Stream<UserStats?>? _statsStream;
+
   @override
   void initState() {
     super.initState();
-    // Listen to global voice commands
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid != null) {
+      _statsStream = GamificationService.getUserStatsStream(uid);
+    }
     VoiceCommandEvent.listen(_handleGlobalVoiceCommand);
   }
 
@@ -335,6 +343,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ],
                             ),
                           ),
+                          if (_statsStream != null)
+                            StreamBuilder<UserStats?>(
+                              stream: _statsStream,
+                              builder: (ctx, snap) {
+                                final stats = snap.data ?? _defaultUserStats();
+                                return _buildStatsCard(context, stats);
+                              },
+                            ),
                           const SizedBox(height: 10),
                           // Voice Settings
                           const VoiceSettingsWidget(),
@@ -375,6 +391,247 @@ class _ProfileScreenState extends State<ProfileScreen> {
               },
             ),
       floatingActionButton: const GlobalVoiceButton(),
+    );
+  }
+
+  Widget _buildStatsCard(BuildContext context, UserStats stats) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.06),
+            blurRadius: 10,
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                '🏅 My Stats',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              const Spacer(),
+              GestureDetector(
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const LeaderboardScreen(),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Text(
+                      'Leaderboard',
+                      style: TextStyle(
+                        color: Color(0xFF2196F3),
+                        fontSize: 13,
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_forward_ios,
+                      size: 12,
+                      color: Color(0xFF2196F3),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFF9800), Color(0xFFF44336)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        '${stats.totalPoints}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Text(
+                        'Total Points',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1565C0),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        stats.rank <= 100 ? '#${stats.rank}' : '—',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Text(
+                        'City Rank',
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _miniStat('${stats.totalReports}', 'Reports', Icons.report, Colors.blue),
+              _miniStat('${stats.resolvedReports}', 'Resolved', Icons.check_circle, Colors.green),
+              _miniStat('${stats.currentStreak}d', 'Streak', Icons.local_fire_department, Colors.orange),
+              _miniStat('${stats.verificationsDone}', 'Verified', Icons.verified_user, Colors.purple),
+            ],
+          ),
+          const SizedBox(height: 16),
+          const Text(
+            'Badges',
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              fontSize: 14,
+            ),
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                'first_step',
+                'active_citizen',
+                'city_hero',
+                'solver',
+                'streak_star',
+                'top_reporter',
+              ].map((badgeId) {
+                final earned = stats.earnedBadges.contains(badgeId);
+                final config = GamificationService.getBadgeConfig(badgeId);
+                return Container(
+                  margin: const EdgeInsets.only(right: 10),
+                  width: 68,
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: earned
+                              ? const Color(0xFFFFF3E0)
+                              : Colors.grey.shade100,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: earned
+                                ? const Color(0xFFFF9800)
+                                : Colors.grey.shade300,
+                            width: 2,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            earned
+                                ? (config['emoji'] as String)
+                                : '🔒',
+                            style: const TextStyle(fontSize: 22),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        config['name'] as String,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 9,
+                          color: earned ? Colors.black87 : Colors.grey,
+                          fontWeight: earned ? FontWeight.w600 : FontWeight.normal,
+                        ),
+                        maxLines: 2,
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Default zero stats when user has no user_stats doc yet (so Leaderboard is always visible).
+  UserStats _defaultUserStats() {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    return UserStats(
+      userId: uid,
+      displayName: 'You',
+      totalPoints: 0,
+      totalReports: 0,
+      verifiedReports: 0,
+      resolvedReports: 0,
+      verificationsDone: 0,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastReportDate: null,
+      earnedBadges: const [],
+      rank: 999,
+      lastUpdated: null,
+    );
+  }
+
+  Widget _miniStat(String value, String label, IconData icon, Color color) {
+    return Column(
+      children: [
+        Icon(icon, color: color, size: 18),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 14,
+            color: color,
+          ),
+        ),
+        Text(
+          label,
+          style: const TextStyle(color: Colors.grey, fontSize: 9),
+        ),
+      ],
     );
   }
 }

@@ -23,11 +23,14 @@ dependencies:
   
   # Core packages
   camera: ^0.10.5
-  geolocator: ^10.0.0
-  geocoding: ^2.1.1
+  geolocator: ^13.0.2
+  geocoding: ^3.0.0
+  google_maps_flutter: ^2.9.0
+  flutter_polyline_points: ^2.1.0
   permission_handler: ^11.0.1
   path_provider:
   http: ^1.1.0
+  share_plus: ^7.2.2
   
   # Speech recognition packages
   speech_to_text: ^7.0.0
@@ -56,3 +59,4 @@ flutter:
   
   assets:
     - .env
+    - assets/map_style.json
