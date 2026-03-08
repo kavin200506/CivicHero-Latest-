@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../screens/home_screen.dart';
 import '../screens/capture_screen.dart';
 import '../screens/history_screen.dart';
-import '../screens/notifications_screen.dart';
+import '../screens/map_screen.dart';
 import '../screens/profile_screen.dart';
 import '../utils/constants.dart';
 
@@ -63,9 +63,9 @@ class CustomBottomNavigation extends StatelessWidget {
             label: 'Capture',
           ),
           const BottomNavigationBarItem(
-            icon: Icon(Icons.notifications_outlined),
-            activeIcon: Icon(Icons.notifications),
-            label: 'Alerts',
+            icon: Icon(Icons.map_outlined),
+            activeIcon: Icon(Icons.map),
+            label: 'Map',
           ),
           const BottomNavigationBarItem(
             icon: Icon(Icons.person_outline),
@@ -91,7 +91,7 @@ class CustomBottomNavigation extends StatelessWidget {
         screen = const CaptureScreen();
         break;
       case 3:
-        screen = const NotificationsScreen();
+        screen = const MapScreen();
         break;
       case 4:
         screen = const ProfileScreen();

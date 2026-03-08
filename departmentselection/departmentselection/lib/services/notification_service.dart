@@ -118,6 +118,94 @@ class NotificationService {
     }
   }
 
+  // Verification request (contractor accountability)
+  static Future<void> createVerificationRequestNotification({
+    required String userId,
+    required String complainId,
+    required String issueType,
+    required String address,
+  }) async {
+    await createNotification(
+      userId: userId,
+      title: '🔍 Verify Repair: $issueType',
+      message:
+          'A repair was marked as completed near $address. '
+          'Was it actually fixed? '
+          'Your verification helps hold contractors accountable.',
+      type: 'verification_request',
+      complainId: complainId,
+    );
+  }
+
+  // Reopened (3 citizens said not fixed)
+  static Future<void> createReopenedNotification({
+    required String userId,
+    required String complainId,
+    required String issueType,
+  }) async {
+    await createNotification(
+      userId: userId,
+      title: '🔄 Complaint Reopened: $issueType',
+      message:
+          '3 citizens confirmed the repair was NOT done. '
+          'Your complaint has been reopened for action.',
+      type: 'complaint_reopened',
+      complainId: complainId,
+    );
+  }
+
+  // Escalation (no verification in 72hrs)
+  static Future<void> createEscalationNotification({
+    required String userId,
+    required String complainId,
+    required String issueType,
+  }) async {
+    await createNotification(
+      userId: userId,
+      title: '⚠️ Escalated: $issueType',
+      message:
+          'No citizen verified the repair within 72 hours. '
+          'Your complaint has been escalated and reopened.',
+      type: 'escalated_unverified',
+      complainId: complainId,
+    );
+  }
+
+  // Points earned notification (gamification)
+  static Future<void> createPointsNotification({
+    required String userId,
+    required int points,
+    required String reason,
+    String? complainId,
+  }) async {
+    await createNotification(
+      userId: userId,
+      title: '🎉 +$points Points Earned!',
+      message:
+          'You earned $points points: $reason. '
+          'Keep reporting to climb the leaderboard!',
+      type: 'points_earned',
+      complainId: complainId,
+    );
+  }
+
+  // Badge earned notification (gamification)
+  static Future<void> createBadgeNotification({
+    required String userId,
+    required String badgeName,
+    required String badgeDesc,
+  }) async {
+    await createNotification(
+      userId: userId,
+      title: 'New Badge Unlocked! $badgeName',
+      message:
+          'You earned the $badgeName badge: '
+          '$badgeDesc. '
+          'Check your profile to see it!',
+      type: 'badge_earned',
+    );
+  }
+
   // Create notification when complaint status changes
   static Future<void> createStatusChangeNotification({
     required String userId,

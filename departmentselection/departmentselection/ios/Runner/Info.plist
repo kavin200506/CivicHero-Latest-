@@ -48,9 +48,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>CivicHero needs camera access to capture photos of civic issues you want to report.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>CivicHero needs location access to tag issues with accurate location for better civic management.</string>
+	<string>CivicHero needs your location to show nearby civic issues on the map.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
-	<string>CivicHero needs location access to tag issues with accurate location for better civic management.</string>
+	<string>CivicHero tracks your location to show nearby complaints in real time.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>CivicHero needs microphone access to enable voice commands for hands-free issue reporting.</string>
 </dict>

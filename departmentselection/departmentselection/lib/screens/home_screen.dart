@@ -4,15 +4,25 @@ import '../widgets/bottom_navigation.dart';
 import '../widgets/global_voice_button.dart';
 import '../utils/constants.dart';
 import '../models/complaint.dart';
+import '../models/notification_model.dart';
 import '../models/voice_command_event.dart';
 import '../services/report_service.dart';
 import '../services/notification_service.dart';
+import '../services/repair_cost_service.dart';
+import '../services/accountability_service.dart';
+import '../services/weather_service.dart';
+import '../services/gamification_service.dart';
+import '../models/user_stats.dart';
+import '../utils/historical_data_seeder.dart';
 import 'capture_screen.dart';
+import 'map_screen.dart';
+import 'priority_list_screen.dart';
 import 'status_tracker_screen.dart';
 import 'login_screen.dart';
 import 'history_screen.dart';
 import 'profile_screen.dart';
 import 'chatbot_screen.dart';
+import 'notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -25,13 +35,23 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Keep track of last known status for each complaint so we can
   /// detect status changes coming from the admin dashboard.
   final Map<String, String> _lastStatuses = {};
+  WeatherData? _weatherData;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AccountabilityService.checkAndEscalateOverdue();
+    });
+    HistoricalDataSeeder.seedIfNeeded();
+    _loadWeather();
     // Listen to global voice commands
     VoiceCommandEvent.listen(_handleGlobalVoiceCommand);
-    
+  }
+
+  Future<void> _loadWeather() async {
+    final w = await WeatherService.fetchWeather();
+    if (mounted) setState(() => _weatherData = w);
   }
 
   @override
@@ -119,8 +139,55 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () {},
+            icon: user == null
+                ? const Icon(Icons.notifications_outlined)
+                : StreamBuilder<List<NotificationModel>>(
+                    stream: NotificationService.getUserNotificationsStream(user.uid),
+                    builder: (context, snapshot) {
+                      final list = snapshot.data ?? [];
+                      final unreadCount = list.where((n) => !n.isRead).length;
+                      return Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const Icon(Icons.notifications_outlined),
+                          if (unreadCount > 0)
+                            Positioned(
+                              top: -2,
+                              right: -2,
+                              child: Container(
+                                padding: const EdgeInsets.all(4),
+                                constraints: const BoxConstraints(
+                                  minWidth: 16,
+                                  minHeight: 16,
+                                ),
+                                decoration: const BoxDecoration(
+                                  color: Colors.red,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Text(
+                                  unreadCount > 99 ? '99+' : '$unreadCount',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+            tooltip: 'Notifications',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const NotificationsScreen(),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -252,6 +319,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 24),
 
+                      if (_weatherData != null) _buildHomeWeatherStrip(),
+
                       // Quick Stats
                       Row(
                         children: [
@@ -274,6 +343,18 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ],
                       ),
+                      _buildBudgetCard(complaints),
+                      _buildAccountabilityCard(complaints),
+                      // Leaderboard teaser (always visible so users can find it)
+                      StreamBuilder<List<UserStats>>(
+                        stream: GamificationService.getLeaderboardStream(limit: 3),
+                        builder: (ctx, snap) {
+                          final top3 = snap.data ?? [];
+                          return _buildLeaderboardTeaser(context, top3);
+                        },
+                      ),
+                      const SizedBox(height: 24),
+                      _buildMLACard(),
                       const SizedBox(height: 24),
 
                       // Recent Activity
@@ -351,24 +432,49 @@ class _HomeScreenState extends State<HomeScreen> {
       final newStatus = complaint.status;
       final previousStatus = _lastStatuses[id];
 
-      // First time seeing this complaint in this session – just store status.
       if (previousStatus == null) {
         _lastStatuses[id] = newStatus;
+        if (newStatus == 'Resolved' &&
+            (complaint.verificationStatus == null ||
+                complaint.verificationStatus!.isEmpty)) {
+          AccountabilityService.onComplaintResolved(complaint).catchError((e) {
+            print('❌ Error starting accountability flow: $e');
+          });
+          GamificationService.onReportResolved(
+            reporterUserId: complaint.userId,
+            complainId: complaint.complainId,
+            issueType: complaint.issueType,
+          ).catchError((e) {
+            print('❌ Error awarding resolution points: $e');
+            return <PointEvent>[];
+          });
+        }
         continue;
       }
 
-      // No change
       if (previousStatus == newStatus) continue;
 
-      // Update cache
       _lastStatuses[id] = newStatus;
 
-      // Only notify for meaningful progress updates
       if (newStatus == 'Assigned' ||
           newStatus == 'In Progress' ||
           newStatus == 'Resolved') {
         final message = _buildStatusMessage(complaint);
-        
+
+        if (newStatus == 'Resolved') {
+          AccountabilityService.onComplaintResolved(complaint).catchError((e) {
+            print('❌ Error starting accountability flow: $e');
+          });
+          GamificationService.onReportResolved(
+            reporterUserId: complaint.userId,
+            complainId: complaint.complainId,
+            issueType: complaint.issueType,
+          ).catchError((e) {
+            print('❌ Error awarding resolution points: $e');
+            return <PointEvent>[];
+          });
+        }
+
         // Create notification in Firestore
         final user = FirebaseAuth.instance.currentUser;
         if (user != null) {
@@ -409,6 +515,327 @@ class _HomeScreenState extends State<HomeScreen> {
       default:
         return 'Status of your complaint "${complaint.issueType}" was updated to ${complaint.status}.';
     }
+  }
+
+  Widget _buildHomeWeatherStrip() {
+    if (_weatherData == null) return const SizedBox.shrink();
+    final w = _weatherData!;
+    final color = w.isFloodRisk
+        ? const Color(0xFF880E4F)
+        : w.isHeavyRain
+            ? const Color(0xFFE53935)
+            : w.isRaining
+                ? const Color(0xFF1565C0)
+                : const Color(0xFF4CAF50);
+    return GestureDetector(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const MapScreen()),
+      ),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withOpacity(0.3)),
+        ),
+        child: Row(
+          children: [
+            Text(
+              w.isFloodRisk
+                  ? '🌊'
+                  : w.isHeavyRain
+                      ? '🌧️'
+                      : w.isRaining
+                          ? '🌦️'
+                          : '☀️',
+              style: const TextStyle(fontSize: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    w.isRaining
+                        ? 'Rain Alert — Road hazards worsening'
+                        : 'Clear weather — Normal road conditions',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: color,
+                    ),
+                  ),
+                  Text(
+                    '${w.tempCelsius.toStringAsFixed(0)}°C • ${w.description} • Coimbatore',
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.arrow_forward_ios,
+              size: 12,
+              color: Colors.grey.shade400,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBudgetCard(List<Complaint> complaints) {
+    final total = complaints
+        .where((c) =>
+            c.estimatedRepairCost != null && c.status != 'Resolved')
+        .fold(0.0, (s, c) => s + c.estimatedRepairCost!);
+
+    if (total == 0) return const SizedBox.shrink();
+
+    return InkWell(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const PriorityListScreen(),
+          ),
+        );
+      },
+      borderRadius: BorderRadius.circular(12),
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE8F5E9),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: const Color(0xFF4CAF50).withOpacity(0.3),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: const BoxDecoration(
+                  color: Color(0xFF4CAF50),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.account_balance_wallet,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Estimated Repair Budget',
+                    style: TextStyle(color: Colors.grey, fontSize: 11),
+                  ),
+                  Text(
+                    RepairCostService.formatINR(total),
+                    style: const TextStyle(
+                      color: Color(0xFF2E7D32),
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const Text(
+                    'For your active complaints',
+                    style: TextStyle(color: Colors.grey, fontSize: 10),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.grey),
+            ],
+          ),
+        ),
+    );
+  }
+
+  Widget _buildLeaderboardTeaser(BuildContext context, List<UserStats> top3) {
+    return GestureDetector(
+      onTap: () => Navigator.pushNamed(context, '/leaderboard'),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF1565C0), Color(0xFF0097A7)],
+          ),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            const Text('🏆', style: TextStyle(fontSize: 28)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'City Leaderboard',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  Text(
+                    top3.isEmpty
+                        ? 'Earn points by reporting & verifying — tap to see rankings'
+                        : top3.map((u) => u.displayName.split(' ').first).where((s) => s.isNotEmpty).join(' • ').isEmpty
+                            ? 'Top reporters'
+                            : top3.map((u) => u.displayName.split(' ').first).join(' • '),
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.arrow_forward_ios,
+              color: Colors.white54,
+              size: 14,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMLACard() {
+    return GestureDetector(
+      onTap: () => Navigator.pushNamed(context, '/mla'),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF1A237E), Color(0xFF283593)],
+          ),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
+            const Text('🏛️', style: TextStyle(fontSize: 30)),
+            const SizedBox(width: 14),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'MLA Accountability Report',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                  Text(
+                    'Ward & constituency-wise unresolved hazards',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.arrow_forward_ios,
+              color: Colors.white54,
+              size: 14,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAccountabilityCard(List<Complaint> complaints) {
+    final pending = complaints
+        .where((c) => c.verificationStatus == 'pending_verification')
+        .length;
+    final verified = complaints
+        .where((c) => c.verificationStatus == 'verified_fixed')
+        .length;
+    final reopened = complaints
+        .where((c) => c.verificationStatus == 'reopened')
+        .length;
+
+    if (pending + verified + reopened == 0) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF3E0),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: const Color(0xFFFF9800).withOpacity(0.4),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.verified_user, color: Color(0xFFFF9800), size: 18),
+              SizedBox(width: 8),
+              Text(
+                'Contractor Accountability',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                  color: Color(0xFFE65100),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _accountabilityStatItem('$pending', 'Pending\nVerification', Colors.orange),
+              _accountabilityStatItem('$verified', 'Verified\nFixed', Colors.green),
+              _accountabilityStatItem('$reopened', 'Reopened', Colors.red),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _accountabilityStatItem(String value, String label, Color color) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 10, color: Colors.grey),
+        ),
+      ],
+    );
   }
 
   Widget _buildStatCard(

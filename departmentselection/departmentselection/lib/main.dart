@@ -11,6 +11,10 @@ import 'screens/history_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/voice_command_help.dart';
 import 'screens/chatbot_screen.dart';
+import 'screens/priority_list_screen.dart';
+import 'screens/verification_screen.dart';
+import 'screens/leaderboard_screen.dart';
+import 'screens/mla_dashboard_screen.dart';
 import 'services/voice_controller_service.dart';
 import 'utils/constants.dart';
 
@@ -113,6 +117,13 @@ class DepartmentSelectionApp extends StatelessWidget {
         '/profile': (context) => const ProfileScreen(),
         '/voice-help': (context) => const VoiceCommandHelpScreen(),
         '/chatbot': (context) => const ChatbotScreen(),
+        '/priority-list': (context) => const PriorityListScreen(),
+        '/verify': (context) {
+          final args = ModalRoute.of(context)!.settings.arguments as String?;
+          return VerificationScreen(complainId: args ?? '');
+        },
+        '/leaderboard': (_) => const LeaderboardScreen(),
+        '/mla': (_) => const MLADashboardScreen(),
       },
       debugShowCheckedModeBanner: false,
     );
